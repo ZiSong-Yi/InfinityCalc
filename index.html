@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>高精度手機計算機</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/bignumber.js/9.1.2/bignumber.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start; /* 讓計算機在手機上靠上對齊 */
+            min-height: 100vh;
+            margin: 0;
+            background-color: #e0e5ec;
+            padding: 15px;
+            box-sizing: border-box;
+        }
+        .calculator {
+            background-color: #ffffff;
+            width: 100%;
+            max-width: 400px;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+        }
+        /* 歷史紀錄區塊 */
+        .history {
+            background-color: #f1f3f5;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            padding: 10px;
+            margin-bottom: 10px;
+            height: 100px; /* 固定高度 */
+            overflow-y: auto; /* 歷程太多時可捲動 */
+            font-size: 14px;
+            color: #666;
+            text-align: right;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .history-item {
+            border-bottom: 1px dashed #ccc;
+            padding-bottom: 5px;
+            word-wrap: break-word;
+        }
+        /* 主顯示區 */
+        .display {
+            background-color: #f8f9fa;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 20px;
+            text-align: right;
+            /* 自動長高，不使用內部捲軸 */
+            height: auto; 
+            min-height: 80px;
+            word-wrap: break-word;
+        }
+        .previous-operand {
+            color: #888;
+            font-size: 16px;
+            min-height: 22px;
+            word-wrap: break-word;
+        }
+        .current-operand {
+            color: #333;
+            font-size: 36px; /* 預設大字體 */
+            font-weight: bold;
+            margin-top: 5px;
+            transition: font-size 0.1s ease-in-out;
+        }
+        .buttons {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+        }
+        button {
+            border: none;
+            outline: none;
+            padding: 20px 0; /* 調整手機上的觸控熱區 */
+            font-size: 22px;
+            font-weight: bold;
+            border-radius: 10px;
+            cursor: pointer;
+            background-color: #f1f3f5;
+            color: #333;
+            /* 避免手機點擊出現預設的藍色高光 */
+            -webkit-tap-highlight-color: transparent; 
+        }
+        button:active {
+            background-color: #e9ecef;
+            transform: scale(0.95); /* 增加按壓回饋感 */
+        }
+        .btn-op {
+            background-color: #ffe8cc;
+            color: #fd7e14;
+        }
+        .btn-op:active { background-color: #ffd8a8; }
+        .btn-equal {
+            background-color: #0078D7;
+            color: white;
+        }
+        .btn-equal:active { background-color: #005A9E; }
+        .btn-clear {
+            background-color: #ffc9c9;
+            color: #e03131;
+        }
+        .btn-clear:active { background-color: #ffa8a8; }
+        .span-2 { grid-column: span 2; }
+    </style>
+</head>
+<body>
+
+    <div class="calculator">
+        <div class="history" id="historyDisplay"></div>
+
+        <div class="display">
+            <div class="previous-operand" id="previousOperand"></div>
+            <div class="current-operand" id="currentOperand">0</div>
+        </div>
+
+        <div class="buttons">
+            <button class="btn-clear span-2" onclick="clearDisplay()">AC</button>
+            <button class="btn-clear" onclick="deleteDigit()">DEL</button>
+            <button class="btn-op" onclick="chooseOperation('÷')">÷</button>
+
+            <button onclick="appendNumber('7')">7</button>
+            <button onclick="appendNumber('8')">8</button>
+            <button onclick="appendNumber('9')">9</button>
+            <button class="btn-op" onclick="chooseOperation('×')">×</button>
+
+            <button onclick="appendNumber('4')">4</button>
+            <button onclick="appendNumber('5')">5</button>
+            <button onclick="appendNumber('6')">6</button>
+            <button class="btn-op" onclick="chooseOperation('-')">-</button>
+
+            <button onclick="appendNumber('1')">1</button>
+            <button onclick="appendNumber('2')">2</button>
+            <button onclick="appendNumber('3')">3</button>
+            <button class="btn-op" onclick="chooseOperation('+')">+</button>
+
+            <button class="span-2" onclick="appendNumber('0')">0</button>
+            <button onclick="appendNumber('.')">.</button>
+            <button class="btn-equal" onclick="compute()">=</button>
+        </div>
+    </div>
+
+    <script>
+        // 設定高精度（避免除法無限循環，最多保留 100 位小數）
+        BigNumber.config({ DECIMAL_PLACES: 100 });
+
+        let currentOperand = '0';
+        let previousOperand = '';
+        let operation = undefined;
+
+        const currentDisplay = document.getElementById('currentOperand');
+        const previousDisplay = document.getElementById('previousOperand');
+        const historyDisplay = document.getElementById('historyDisplay');
+
+        // 動態調整字體大小，避免太長的數字超出螢幕
+        function adjustFontSize() {
+            const len = currentOperand.length;
+            if (len < 10) {
+                currentDisplay.style.fontSize = '36px';
+            } else if (len < 20) {
+                currentDisplay.style.fontSize = '26px';
+            } else if (len < 40) {
+                currentDisplay.style.fontSize = '18px';
+            } else {
+                currentDisplay.style.fontSize = '14px';
+            }
+        }
+
+        function updateDisplay() {
+            currentDisplay.innerText = currentOperand;
+            if (operation != null) {
+                previousDisplay.innerText = `${previousOperand} ${operation}`;
+            } else {
+                previousDisplay.innerText = previousOperand;
+            }
+            adjustFontSize();
+        }
+
+        function clearDisplay() {
+            currentOperand = '0';
+            previousOperand = '';
+            operation = undefined;
+            updateDisplay();
+        }
+
+        function deleteDigit() {
+            if (currentOperand === '錯誤') {
+                clearDisplay();
+                return;
+            }
+            if (currentOperand === '0' || currentOperand.length === 1) {
+                currentOperand = '0';
+            } else {
+                currentOperand = currentOperand.toString().slice(0, -1);
+            }
+            updateDisplay();
+        }
+
+        function appendNumber(number) {
+            if (currentOperand === '錯誤') currentOperand = '0';
+            // 防止輸入多個小數點
+            if (number === '.' && currentOperand.includes('.')) return;
+            
+            // 如果當前只有 '0'，且輸入不是小數點，則直接替換
+            if (currentOperand === '0' && number !== '.') {
+                currentOperand = number.toString();
+            } else {
+                currentOperand = currentOperand.toString() + number.toString();
+            }
+            updateDisplay();
+        }
+
+        function chooseOperation(op) {
+            if (currentOperand === '錯誤' || currentOperand === '') return;
+            
+            if (previousOperand !== '') {
+                compute();
+            }
+            operation = op;
+            previousOperand = currentOperand;
+            currentOperand = '0'; 
+            updateDisplay();
+        }
+
+        // 新增歷程紀錄至畫面上方
+        function addHistory(record) {
+            const div = document.createElement('div');
+            div.classList.add('history-item');
+            div.innerText = record;
+            historyDisplay.appendChild(div);
+            // 自動捲動到最底部看最新紀錄
+            historyDisplay.scrollTop = historyDisplay.scrollHeight;
+        }
+
+        function compute() {
+            let computation;
+            const prev = new BigNumber(previousOperand);
+            const current = new BigNumber(currentOperand);
+
+            if (prev.isNaN() || current.isNaN()) return;
+
+            const recordExpression = `${previousOperand} ${operation} ${currentOperand}`;
+
+            try {
+                switch (operation) {
+                    case '+': computation = prev.plus(current); break;
+                    case '-': computation = prev.minus(current); break;
+                    case '×': computation = prev.multipliedBy(current); break;
+                    case '÷':
+                        if (current.isZero()) {
+                            currentOperand = '錯誤';
+                            operation = undefined;
+                            previousOperand = '';
+                            updateDisplay();
+                            return;
+                        }
+                        computation = prev.dividedBy(current); 
+                        break;
+                    default: return;
+                }
+                
+                // 去掉末尾多餘的 0 與不必要的逗號
+                let resultStr = computation.toFormat().replace(/,/g, ''); 
+                if(resultStr.includes('.')) {
+                    resultStr = resultStr.replace(/\.?0+$/, '');
+                }
+
+                // 將完整算式與結果寫入歷程紀錄
+                addHistory(`${recordExpression} = ${resultStr}`);
+
+                currentOperand = resultStr;
+                operation = undefined;
+                previousOperand = '';
+                updateDisplay();
+            } catch (error) {
+                currentOperand = '錯誤';
+                updateDisplay();
+            }
+        }
+    </script>
+</body>
+</html>
